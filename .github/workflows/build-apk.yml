@@ -21,13 +21,14 @@ jobs:
             cp -rn LunaAI/. .
             rm -rf LunaAI
           fi
-          python3 -c '
+          python3 - << 'EOF'
           import glob
+
           files = glob.glob("**/BuiltInTools.kt", recursive=True)
           if files:
               p = files[0]
               s = open(p).read()
-              if "lateinit var parseTerm" not in s and "private fun evalSimpleMath" in s:
+              if "private fun evalSimpleMath" in s:
                   start = s.index("private fun evalSimpleMath")
                   fixed = """private fun evalSimpleMath(expression: String): Double {
                   val tokens = expression.replace(" ", "")
@@ -41,22 +42,28 @@ jobs:
                   lateinit var parseFactor: () -> Double
 
                   parseFactor = {
-                      if (peek() == '\''+'\'') { eat(); parseFactor() }
-                      else if (peek() == '\''-'\'') { eat(); -parseFactor() }
-                      else {
+                      if (peek() == '+') {
+                          eat()
+                          parseFactor()
+                      } else if (peek() == '-') {
+                          eat()
+                          -parseFactor()
+                      } else {
                           var x: Double
                           val startPos = pos
-                          if (peek() == '\''('\'') {
+                          if (peek() == '(') {
                               eat()
                               x = parseExpression()
-                              require(peek() == '\'')'\'') { "Missing closing parenthesis" }
+                              require(peek() == ')') { "Missing closing parenthesis" }
                               eat()
                           } else {
-                              while (peek() != null && (peek()!!.isDigit() || peek() == '\''.'\'')) pos++
-                              require(pos > startPos) { "Unexpected character '\''${peek()}'\''" }
+                              while (peek() != null && (peek()!!.isDigit() || peek() == '.')) {
+                                  pos++
+                              }
+                              require(pos > startPos) { "Unexpected character '${peek()}'" }
                               x = tokens.substring(startPos, pos).toDouble()
                           }
-                          if (peek() == '\''^'\'') {
+                          if (peek() == '^') {
                               eat()
                               x = x.pow(parseFactor())
                           }
@@ -66,27 +73,27 @@ jobs:
 
                   parseTerm = {
                       var x = parseFactor()
-                      while (peek() == '\''*'\'' || peek() == '\''/'\'') {
-                          x = if (eat() == '\''*'\'') x * parseFactor() else x / parseFactor()
+                      while (peek() == '*' || peek() == '/') {
+                          x = if (eat() == '*') x * parseFactor() else x / parseFactor()
                       }
                       x
                   }
 
                   parseExpression = {
                       var x = parseTerm()
-                      while (peek() == '\''+'\'') || peek() == '\''-'\'') {
-                          x = if (eat() == '\''+'\'') x + parseTerm() else x - parseTerm()
+                      while (peek() == '+' || peek() == '-') {
+                          x = if (eat() == '+') x + parseTerm() else x - parseTerm()
                       }
                       x
                   }
 
                   val value = parseExpression()
-                  require(pos == tokens.length) { "Unexpected trailing input '\''${tokens.substring(pos)}'\''" }
+                  require(pos == tokens.length) { "Unexpected trailing input '${tokens.substring(pos)}'" }
                   return value
               }
           }"""
                   open(p, "w").write(s[:start] + fixed + "\n")
-          '
+          EOF
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -100,7 +107,7 @@ jobs:
           gradle-version: '8.10.2'
 
       - name: Build Debug APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
