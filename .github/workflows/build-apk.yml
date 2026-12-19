@@ -1,4 +1,4 @@
-name: Auto Unzip & Build APK
+name: Build LunaAI APK
 
 on:
   push:
@@ -12,21 +12,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip LunaAI.zip
-        run: |
-          if [ -f "LunaAI.zip" ]; then
-            unzip -o LunaAI.zip
-            cp -rn LunaAI/. .
-            rm -rf LunaAI
-          fi
-
       - name: Fix BuiltInTools.kt compilation error
         run: |
           python3 -c '
           p = "app/src/main/java/com/lunaai/assistant/core/tools/BuiltInTools.kt"
           s = open(p).read()
-          start = s.index("private fun evalSimpleMath")
-          fixed = """private fun evalSimpleMath(expression: String): Double {
+          if "lateinit var parseTerm" not in s and "private fun evalSimpleMath" in s:
+              start = s.index("private fun evalSimpleMath")
+              fixed = """private fun evalSimpleMath(expression: String): Double {
                   val tokens = expression.replace(" ", "")
                   var pos = 0
 
@@ -82,7 +75,7 @@ jobs:
                   return value
               }
           }"""
-          open(p, "w").write(s[:start] + fixed + "\n")
+              open(p, "w").write(s[:start] + fixed + "\n")
           '
 
       - name: Set up JDK 17
@@ -91,11 +84,11 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: gradle assembleDebug
+        run: ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
