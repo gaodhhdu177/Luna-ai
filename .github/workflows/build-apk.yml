@@ -12,14 +12,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Fix BuiltInTools.kt compilation error
+      - name: Prepare Project Files & Fix Code
         run: |
+          if [ -f "LunaAI.zip" ]; then
+            unzip -o LunaAI.zip
+          fi
+          if [ -d "LunaAI" ] && [ -f "LunaAI/settings.gradle.kts" ]; then
+            cp -rn LunaAI/. .
+            rm -rf LunaAI
+          fi
           python3 -c '
-          p = "app/src/main/java/com/lunaai/assistant/core/tools/BuiltInTools.kt"
-          s = open(p).read()
-          if "lateinit var parseTerm" not in s and "private fun evalSimpleMath" in s:
-              start = s.index("private fun evalSimpleMath")
-              fixed = """private fun evalSimpleMath(expression: String): Double {
+          import glob
+          files = glob.glob("**/BuiltInTools.kt", recursive=True)
+          if files:
+              p = files[0]
+              s = open(p).read()
+              if "lateinit var parseTerm" not in s and "private fun evalSimpleMath" in s:
+                  start = s.index("private fun evalSimpleMath")
+                  fixed = """private fun evalSimpleMath(expression: String): Double {
                   val tokens = expression.replace(" ", "")
                   var pos = 0
 
@@ -75,7 +85,7 @@ jobs:
                   return value
               }
           }"""
-              open(p, "w").write(s[:start] + fixed + "\n")
+                  open(p, "w").write(s[:start] + fixed + "\n")
           '
 
       - name: Set up JDK 17
