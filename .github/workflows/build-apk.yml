@@ -1,0 +1,104 @@
+name: Auto Unzip & Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Unzip LunaAI.zip
+        run: |
+          if [ -f "LunaAI.zip" ]; then
+            unzip -o LunaAI.zip
+            cp -rn LunaAI/. .
+            rm -rf LunaAI
+          fi
+
+      - name: Fix BuiltInTools.kt compilation error
+        run: |
+          python3 -c '
+          p = "app/src/main/java/com/lunaai/assistant/core/tools/BuiltInTools.kt"
+          s = open(p).read()
+          start = s.index("private fun evalSimpleMath")
+          fixed = """private fun evalSimpleMath(expression: String): Double {
+                  val tokens = expression.replace(" ", "")
+                  var pos = 0
+
+                  fun peek(): Char? = tokens.getOrNull(pos)
+                  fun eat(): Char = tokens[pos++]
+
+                  lateinit var parseExpression: () -> Double
+                  lateinit var parseTerm: () -> Double
+                  lateinit var parseFactor: () -> Double
+
+                  parseFactor = {
+                      if (peek() == '\''+'\'') { eat(); parseFactor() }
+                      else if (peek() == '\''-'\'') { eat(); -parseFactor() }
+                      else {
+                          var x: Double
+                          val startPos = pos
+                          if (peek() == '\''('\'') {
+                              eat()
+                              x = parseExpression()
+                              require(peek() == '\'')'\'') { "Missing closing parenthesis" }
+                              eat()
+                          } else {
+                              while (peek() != null && (peek()!!.isDigit() || peek() == '\''.'\'')) pos++
+                              require(pos > startPos) { "Unexpected character '\''${peek()}'\''" }
+                              x = tokens.substring(startPos, pos).toDouble()
+                          }
+                          if (peek() == '\''^'\'') {
+                              eat()
+                              x = x.pow(parseFactor())
+                          }
+                          x
+                      }
+                  }
+
+                  parseTerm = {
+                      var x = parseFactor()
+                      while (peek() == '\''*'\'' || peek() == '\''/'\'') {
+                          x = if (eat() == '\''*'\'') x * parseFactor() else x / parseFactor()
+                      }
+                      x
+                  }
+
+                  parseExpression = {
+                      var x = parseTerm()
+                      while (peek() == '\''+'\'') || peek() == '\''-'\'') {
+                          x = if (eat() == '\''+'\'') x + parseTerm() else x - parseTerm()
+                      }
+                      x
+                  }
+
+                  val value = parseExpression()
+                  require(pos == tokens.length) { "Unexpected trailing input '\''${tokens.substring(pos)}'\''" }
+                  return value
+              }
+          }"""
+          open(p, "w").write(s[:start] + fixed + "\n")
+          '
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build Debug APK
+        run: gradle assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LunaAI-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
